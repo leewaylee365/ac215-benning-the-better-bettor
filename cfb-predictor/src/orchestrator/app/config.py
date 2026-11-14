@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 
 log = logging.getLogger("orchestrator")
 
@@ -9,6 +10,14 @@ ETL_URL = os.getenv("ETL_URL", "http://etl-worker:8001")
 REGRESSION_URL = os.getenv("REGRESSION_URL", "http://regression-service:8002")
 SERVICE_AUTH = os.getenv("SERVICE_AUTH", "") == "true"          # sign calls to private Cloud Run services
 ACCESS_CODE = os.getenv("ACCESS_CODE", "")                      # empty = no code needed (laptop)
+# Browser origins allowed to call the API from another site (the Vercel-hosted page): exact
+# origins, separated by spaces or commas, and/or a regex for preview URLs. Empty = same-origin only.
+def split_origins(value: str) -> list[str]:
+    return [o for o in re.split(r"[\s,]+", value) if o]
+
+
+CORS_ORIGINS = split_origins(os.getenv("CORS_ORIGINS", ""))
+CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX", "")
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 # Optional: recent team news from Exa. Leave EXA_API_KEY unset to skip the news lookup
 EXA_API_KEY = os.getenv("EXA_API_KEY")

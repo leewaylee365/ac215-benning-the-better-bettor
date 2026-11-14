@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, HTTPException, Query, Security
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
 # from pydantic import BaseModel
@@ -51,6 +52,18 @@ GUARDED = {401: {"description": "Missing or wrong `X-Access-Code`"},
 
 app = FastAPI(title="The Better Bettor API", version="3.0.0", description=API_DESCRIPTION,
               openapi_tags=TAGS)
+
+
+def cors_options() -> dict | None:
+    """CORSMiddleware settings for the Vercel-hosted page, or None to stay same-origin only."""
+    if not (config.CORS_ORIGINS or config.CORS_ORIGIN_REGEX):
+        return None
+    return {"allow_origins": config.CORS_ORIGINS, "allow_origin_regex": config.CORS_ORIGIN_REGEX or None,
+            "allow_methods": ["GET", "POST"], "allow_headers": ["Content-Type", "X-Access-Code"]}
+
+
+if (cors := cors_options()) is not None:
+    app.add_middleware(CORSMiddleware, **cors)
 llm = AsyncAnthropic()  # reads ANTHROPIC_API_KEY from env
 
 

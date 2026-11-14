@@ -1,0 +1,12 @@
+# Vercel needs only the build script and the page it copies (vercel.json, web/build.sh)
+/*
+!/vercel.json
+!/web/
+/web/dist/
+!/src/
+/src/*
+!/src/orchestrator/
+/src/orchestrator/*
+!/src/orchestrator/app/
+/src/orchestrator/app/*
+!/src/orchestrator/app/static/

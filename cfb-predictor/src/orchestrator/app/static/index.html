@@ -49,6 +49,7 @@ a{color:var(--accent)}
 [hidden]{display:none !important}
 @media (max-width:560px){form{grid-template-columns:1fr}}
 </style>
+<!-- bettor-api-base: web/build.sh puts the API's URL here for the Vercel build -->
 </head>
 <body>
 <main>
@@ -132,6 +133,8 @@ a{color:var(--accent)}
 </main>
 
 <script>
+// Empty when the API serves this page (Cloud Run, Docker); the API's URL on Vercel
+const API = (window.BETTOR_API_BASE || "").replace(/\/+$/, "");
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const pct = x => (x * 100).toFixed(1) + "%";
@@ -203,7 +206,7 @@ function render(req, d) {
 
 async function postJSON(url, body) {
   const headers = { "Content-Type": "application/json", "X-Access-Code": $("accesscode").value };
-  const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+  const r = await fetch(API + url, { method: "POST", headers, body: JSON.stringify(body) });
   const data = await r.json().catch(() => null);
   if (!r.ok) {
     const detail = data && data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : r.status + " " + r.statusText;
@@ -309,7 +312,7 @@ function renderRecord(s) {
 
 async function loadRecord() {
   try {
-    const r = await fetch("/performance?season=" + parseInt($("season").value, 10));
+    const r = await fetch(API + "/performance?season=" + parseInt($("season").value, 10));
     if (!r.ok) throw new Error(r.status + " " + r.statusText);
     renderRecord(await r.json());
   } catch (err) {
@@ -351,7 +354,7 @@ $("planbtn").addEventListener("click", async () => {
 });
 
 async function loadStatus() {
-  const s = await fetch("/status").then(r => r.json()).catch(() => null);
+  const s = await fetch(API + "/status").then(r => r.json()).catch(() => null);
   if (!s) return;
   $("codecard").hidden = !s.access_code_required;
   if (s.paper_mode) {

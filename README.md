@@ -212,6 +212,8 @@ The list of Cloud Run Services:
 
 All three scale to zero, so the app costs nothing when idle and the VM no longer needs to run. A first request after a quiet spell typically takes about 20 seconds while an instance starts.
 
+**Web page on Vercel.** The same page can also be hosted on Vercel, calling this API directly (the orchestrator allows the Vercel origin with `CORS_ORIGIN_REGEX`). See [vercel_deployment.md](cfb-predictor/docs/vercel_deployment.md).
+
 **Access.** The web page and the read-only endpoints are public. The endpoints that call the LLM, call CFBD or write data (`/predict`, `/week`, `/lock`, `/grade`) need an access code, entered once at the top of the page.
 
 The top of the web page:

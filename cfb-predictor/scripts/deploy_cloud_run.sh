@@ -14,6 +14,10 @@ DATA_BUCKET="${DATA_BUCKET:-bettor-project-app-data}"
 ML_BUCKET="${ML_BUCKET:-bettor-project-ml}"
 PLANS_BUCKET="${PLANS_BUCKET:-bettor-project-weekly-plans}"
 ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-sonnet-5-5}"
+# Sites allowed to call the API from the browser (the Vercel-hosted page, docs/vercel_deployment.md).
+# The default regex matches the Vercel project "the-better-bettor" and its preview URLs.
+CORS_ORIGINS="${CORS_ORIGINS:-}"           # space-separated exact origins
+CORS_ORIGIN_REGEX="${CORS_ORIGIN_REGEX:-https://the-better-bettor(-[a-z0-9-]+)?\.vercel\.app}"
 TAG="${TAG:-$(git rev-parse --short HEAD)}"
 ONLY="${1:-all}"
 
@@ -75,7 +79,7 @@ if wanted bettor-orchestrator; then
   gcloud run deploy bettor-orchestrator "${COMMON[@]}" --image="$(image bettor-orchestrator)" --port=8000 \
     --allow-unauthenticated --service-account="$(account bettor-orchestrator)" \
     --memory=2Gi --cpu=2 --max-instances=1 \
-    --set-env-vars="LOG_FORMAT=json,QDRANT_URL=,SERVICE_AUTH=true,ETL_URL=${ETL_URL},REGRESSION_URL=${REGRESSION_URL},GCS_BUCKET=${PLANS_BUCKET},ANTHROPIC_MODEL=${ANTHROPIC_MODEL},DATA_DIR=/app/data,CALIBRATION_PATH=/app/production/calibration.json" \
+    --set-env-vars="LOG_FORMAT=json,QDRANT_URL=,SERVICE_AUTH=true,ETL_URL=${ETL_URL},REGRESSION_URL=${REGRESSION_URL},GCS_BUCKET=${PLANS_BUCKET},ANTHROPIC_MODEL=${ANTHROPIC_MODEL},DATA_DIR=/app/data,CALIBRATION_PATH=/app/production/calibration.json,CORS_ORIGINS=${CORS_ORIGINS},CORS_ORIGIN_REGEX=${CORS_ORIGIN_REGEX}" \
     --set-secrets="$SECRETS" \
     --add-volume="${DATA_VOLUME},readonly=true" --add-volume-mount=volume=data,mount-path=/app/data \
     --add-volume="$PRODUCTION_VOLUME" --add-volume-mount=volume=production,mount-path=/app/production
