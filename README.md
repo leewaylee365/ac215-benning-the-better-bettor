@@ -184,6 +184,8 @@ Team names follow College Football Data's spelling (**Ohio State**, not *Ohio St
 
 ## 9. Limitations and Next Steps
 
+Market intelligence: see [market-intelligence/MILESTONE4.md](market-intelligence/MILESTONE4.md); integration planned for Milestone 5.
+
 - **The model has no proven edge over the market.** The 2025 backtest found it trails the closing line, so picks are labelled paper picks.
 - **Cloud Run, not yet Kubernetes.** The new frontend runs on Cloud Run as its own service (`bettor-web`), but the orchestrator still holds the vector store in memory, so it runs as a single instance.
 - **Milestone 5:** deployment to Kubernetes with Qdrant as its own service so the API can scale out, continuous deployment on merge to `main`, automated retraining, and the distilled injury-availability signals from the market-intelligence service in the matchup page's "What the model doesn't know" card.
