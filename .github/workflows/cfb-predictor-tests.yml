@@ -63,6 +63,9 @@ jobs:
           cache-dependency-glob: cfb-predictor/${{ matrix.dir || format('src/{0}', matrix.service) }}/uv.lock
       - name: Run the tests, measuring coverage
         run: $UV_RUN coverage run --source=. --omit='tests/*' -m unittest discover -s tests -v
+      - name: Test Cloud Run deploy script
+        if: matrix.service == 'orchestrator'
+        run: uv run --python 3.12 --frozen --with pytest python -m pytest -q tests/test_subscriber_deploy.py
       - name: Coverage report (also on the run's summary page)
         run: |
           $UV_RUN coverage report --show-missing

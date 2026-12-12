@@ -7,6 +7,7 @@ import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import datetime, timezone
 from enum import Enum
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -369,6 +370,42 @@ def create_app(
             logger.warning("Market intelligence database readiness check failed")
             raise HTTPException(503, "Database is temporarily unavailable.") from None
         return {"status": "ready"}
+
+    if profile == ServiceProfile.PLAYERINTEL:
+        @app.get("/ready/askdilzafer", include_in_schema=False)
+        def chat_ready() -> dict[str, str]:
+            try:
+                rag_scope(runtime_settings)
+                if not all((runtime_settings.oauth_client_id, runtime_settings.project_id,
+                            runtime_settings.region, runtime_settings.gemini_model,
+                            runtime_settings.rag_corpus_resource_name)):
+                    raise ValueError("askDilzafer configuration is incomplete")
+                with primary_database().connection() as connection:
+                    cursor = connection.cursor()
+                    try:
+                        cursor.execute(
+                            """SELECT a.subscriber_id, a.created_at
+                               FROM market_intel.subscriber_accounts a
+                               JOIN market_intel.subscriber_invitations i ON i.email = a.invitation_email
+                               WHERE a.google_subject = %s AND i.active IS TRUE LIMIT 0""",
+                            ("readiness-check",),
+                        )
+                        cursor.execute("SELECT signal_id, corpus_name, source_uri, rag_file_name FROM market_intel.playerintel_rag_files LIMIT 0")
+                        cursor.execute(
+                            """SELECT has_table_privilege(current_user, 'market_intel.askmike_usage', 'SELECT'),
+                                      has_table_privilege(current_user, 'market_intel.askmike_usage', 'INSERT'),
+                                      has_table_privilege(current_user, 'market_intel.askmike_usage', 'UPDATE')"""
+                        )
+                        if not all(cursor.fetchone()):
+                            raise ValueError("askDilzafer budget grants are incomplete")
+                    finally:
+                        cursor.close()
+                        connection.rollback()
+                gameday_store().list_upcoming(as_of=datetime.now(timezone.utc), limit=1, offset=0)
+            except Exception:
+                logger.warning("askDilzafer readiness check failed", exc_info=True)
+                raise HTTPException(503, "askDilzafer configuration or database access is unavailable.") from None
+            return {"status": "ready"}
 
     @app.get("/api/v1/config")
     def public_config() -> dict[str, str]:

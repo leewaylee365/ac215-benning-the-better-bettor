@@ -9,8 +9,9 @@ flowchart LR
     M["Push to main"] --> T["CFB tests"]
     M --> MI["MI tests, for ac215 only"]
     T --> B["bettor-project: CFB Cloud Run"]
-    T --> A["ac215-l3d-labs: five Cloud Run services"]
+    T --> A["ac215-l3d-labs: six Cloud Run services"]
     MI --> A
+    A -->|"when both selected"| B
     B -->|"GKE_ENABLED = true"| G["GKE"]
 ```
 
@@ -18,21 +19,21 @@ flowchart LR
 |---|---|
 | `tests` | Runs the complete CFB test workflow for either target |
 | `market-tests` | Runs Market Intelligence lint and PostgreSQL-backed tests only when deploying to ac215 |
-| `deploy bettor-project to Cloud Run` | Uses `deploy_cloud_run.sh` for the four CFB services; does not wait for MI tests |
-| `deploy ac215-l3d-labs to Cloud Run` | Builds and stages MI and the four CFB services, checks health, then promotes them in dependency order |
+| `deploy bettor-project to Cloud Run` | Checks PlayerIntel chat readiness and deploys four CFB services; when ac215 is selected, waits for its release |
+| `deploy ac215-l3d-labs to Cloud Run` | Builds and stages MI, PlayerIntel and the four CFB services, checks readiness, then promotes them in dependency order |
 | `deploy to GKE` | Preserves the existing opt-in `bettor-project` GKE deployment |
 
-**Run workflow** offers `cloud-run`, `gke`, or `both` for bettor-project, `ac215` for the five
+**Run workflow** offers `cloud-run`, `gke`, or `both` for bettor-project, `ac215` for the six
 ac215 services, or `all` for both Cloud Run targets. The latter does not deploy GKE.
 
 ## ac215 prerequisites and rollout behavior
 
 Create the GitHub environment `ac215-production` and set its variables `AC215_WIF_PROVIDER`,
 `AC215_DEPLOYER_SA`, and `AC215_AR_REPO`. Configure the provider to trust only the intended repository
-and release ref/environment. Grant the deployer rights to push images, deploy and route the five
+and release ref/environment. Grant the deployer rights to push images, deploy and route the six
 existing services, act as their runtime identities, and invoke their private health endpoints.
 Configure ID-token minting as required for the identity used by `gcloud auth print-identity-token`.
-These IAM settings, the registry, and all five services must already exist; the workflow creates none
+These IAM settings, the registry, and all six services must already exist; the workflow creates none
 of them. Do not copy the bettor-project identity or run its setup script against ac215 without review.
 
 Before enabling production releases, compare each existing service's image, environment, secrets,
@@ -44,6 +45,39 @@ subscriber or report-processing end-to-end tests. Promotions across services are
 fails, inspect the run summary and route already-promoted services back to their recorded revisions
 when compatible. No schema migration, model release, scheduler, queue, or odds-pipeline deployment
 is performed.
+
+### PlayerIntel and askDilzafer release gate
+
+The existing `market-intel-playerintel` service must run the PlayerIntel uvicorn
+entrypoint, have Cloud SQL access and migration 011 reader grants. Its image is
+the same newly built MI image digest; its command, service account, environment,
+and IAM are preserved. The ac215 orchestrator must already have its canonical
+`PLAYERINTEL_API_URL` and `SUBSCRIBER_SERVICE_AUTH=true` configured. The GitHub
+deployer needs Cloud Run invoker access to the private PlayerIntel service.
+
+Chat is required for promotion. Configure the PlayerIntel service's
+`OAUTH_CLIENT_ID`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_REGION`, `GEMINI_MODEL`,
+`RAG_CORPUS_RESOURCE_NAME` (the analyst corpus, for separation checking), and a
+distinct `PLAYERINTEL_RAG_CORPUS`; ensure migration 012, subscriber and game-read
+grants, registry SELECT and budget SELECT/INSERT/UPDATE grants are in place.
+The staged `/ready/askdilzafer` checks configuration and database access without
+calling a model or consuming a subscriber budget. The staged public injury
+endpoint and unauthenticated chat rejection are also checked. The staged
+orchestrator proxy test reaches the **currently promoted**, not staged, PlayerIntel
+service. These checks do not prove Vertex permissions, corpus contents, OAuth
+login, paid model calls, current reports, or a successful authenticated answer;
+verify those separately with an approved subscriber and relevant indexed evidence.
+
+For `bettor-project`, set GitHub repository variables `SUBSCRIBER_API_URL` and
+`PLAYERINTEL_API_URL` to canonical HTTPS service base URLs without trailing
+slashes. The bettor deployer needs invoker permission on PlayerIntel for the
+preflight, and the bettor orchestrator runtime needs invoker permission on both
+upstreams. The workflow supplies both URLs and enables service authentication.
+It checks the public proxy after deployment; this is not a staged rollout and a
+post-deployment failure requires operational rollback. Missing variables, chat
+configuration or privileges block release; the current PlayerIntel service must
+be configured before enabling this gate. Ingestion, corpus provisioning, RAG
+indexing, migrations and grants remain separately approved operations.
 
 Pushes to `main` automatically start these jobs once this workflow is merged. Environment protection
 rules can require approval; without them promotion is automatic. Do not merge until the identity,

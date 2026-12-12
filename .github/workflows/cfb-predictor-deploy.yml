@@ -89,8 +89,12 @@ jobs:
 
   cloud-run:
     name: deploy bettor-project to Cloud Run
-    needs: [scope, tests]
-    if: needs.scope.outputs.bettor == 'true' && (github.event_name == 'push' || inputs.target != 'gke')
+    needs: [scope, tests, ac215-cloud-run]
+    if: >-
+      always() && needs.scope.outputs.bettor == 'true' && needs.tests.result == 'success' &&
+      (needs.ac215-cloud-run.result == 'success' ||
+       (needs.scope.outputs.ac215 == 'false' && needs.ac215-cloud-run.result == 'skipped')) &&
+      (github.event_name == 'push' || inputs.target != 'gke')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -103,9 +107,32 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER || env.WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA || env.DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
+      - name: Check PlayerIntel and askDilzafer prerequisites
+        env:
+          PLAYERINTEL_API_URL: ${{ vars.PLAYERINTEL_API_URL }}
+          SUBSCRIBER_API_URL: ${{ vars.SUBSCRIBER_API_URL }}
+        run: |
+          set -euo pipefail
+          [[ "$PLAYERINTEL_API_URL" =~ ^https://[^/]+$ && "$SUBSCRIBER_API_URL" =~ ^https://[^/]+$ ]] || {
+            echo "Configure PLAYERINTEL_API_URL and SUBSCRIBER_API_URL as HTTPS service base URLs." >&2; exit 1;
+          }
+          token="$(gcloud auth print-identity-token --audiences="$PLAYERINTEL_API_URL")"
+          curl -fsS --retry 3 --max-time 60 -H "Authorization: Bearer ${token}" \
+            "$PLAYERINTEL_API_URL/ready/askdilzafer" | jq -e '.status == "ready"' > /dev/null
+          unset token
       - run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
       - name: Build, push and deploy the four services
+        env:
+          PLAYERINTEL_API_URL: ${{ vars.PLAYERINTEL_API_URL }}
+          SUBSCRIBER_API_URL: ${{ vars.SUBSCRIBER_API_URL }}
+          SUBSCRIBER_SERVICE_AUTH: "true"
         run: bash scripts/deploy_cloud_run.sh
+      - name: Verify PlayerIntel through the deployed orchestrator
+        run: |
+          set -euo pipefail
+          url="$(gcloud run services describe bettor-orchestrator --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
+          curl -fsS --retry 3 --max-time 60 "$url/playerintel/injuries?limit=1" |
+            jq -e '(.items | type == "array") and (.has_more | type == "boolean")' > /dev/null
       - name: Summary
         run: |
           url="$(gcloud run services describe bettor-web --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
@@ -147,6 +174,7 @@ jobs:
     if: >-
       always() && needs.scope.outputs.bettor == 'true' && needs.tests.result == 'success' &&
       (needs.cloud-run.result == 'success' || needs.cloud-run.result == 'skipped') &&
+      (needs.scope.outputs.ac215 == 'false' || needs.cloud-run.result == 'success') &&
       ((github.event_name == 'push' && vars.GKE_ENABLED == 'true') ||
        inputs.target == 'gke' || inputs.target == 'both')
     runs-on: ubuntu-latest

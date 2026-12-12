@@ -104,6 +104,46 @@ def api_client():
     return TestClient(app), accounts, games, chat, registry
 
 
+@pytest.mark.parametrize("configured,grants,expected", [
+    (True, (True, True, True), 200),
+    (False, (True, True, True), 503),
+    (True, (True, False, True), 503),
+])
+def test_chat_readiness_requires_configuration_and_budget_grants(monkeypatch, configured, grants, expected):
+    database = MagicMock()
+    cursor = database.connection.return_value.__enter__.return_value.cursor.return_value
+    cursor.fetchone.return_value = grants
+    monkeypatch.setattr("market_intelligence.api.Database", lambda settings: database)
+    settings = replace(make_settings(), playerintel_rag_corpus=CORPUS if configured else None)
+    games = Mock()
+    games.list_upcoming.return_value = []
+    app = create_app(service="playerintel", settings=settings, gameday_repository=games)
+    with TestClient(app) as client:
+        response = client.get("/ready/askdilzafer")
+        assert response.status_code == expected
+        if expected == 200:
+            assert response.json() == {"status": "ready"}
+            games.list_upcoming.assert_called_once()
+
+
+def test_chat_readiness_rejects_shared_corpus_and_game_database_failure(monkeypatch):
+    database = MagicMock()
+    cursor = database.connection.return_value.__enter__.return_value.cursor.return_value
+    cursor.fetchone.return_value = (True, True, True)
+    monkeypatch.setattr("market_intelligence.api.Database", lambda settings: database)
+    games = Mock()
+    games.list_upcoming.side_effect = RuntimeError("private database detail")
+    shared = replace(make_settings(), playerintel_rag_corpus=make_settings().rag_corpus_resource_name)
+    with TestClient(create_app(service="playerintel", settings=shared, gameday_repository=games)) as client:
+        assert client.get("/ready/askdilzafer").status_code == 503
+        games.list_upcoming.assert_not_called()
+    valid = replace(make_settings(), playerintel_rag_corpus=CORPUS)
+    with TestClient(create_app(service="playerintel", settings=valid, gameday_repository=games)) as client:
+        response = client.get("/ready/askdilzafer")
+        assert response.status_code == 503
+        assert "private database detail" not in response.text
+
+
 def test_api_is_subscriber_only_rechecks_approval_and_budget_and_scope():
     client, accounts, games, chat, registry = api_client()
     body = {"game_id": "future", "question": "Who is questionable?"}

@@ -21,8 +21,8 @@ if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=all -- . ':(excl
   echo "Refusing to release a dirty checkout." >&2; exit 1
 fi
 
-services=(market-intel bettor-etl bettor-regression bettor-orchestrator bettor-web)
-contexts=(market-intelligence cfb-predictor/src/etl_worker cfb-predictor/src/regression_service
+services=(market-intel market-intel-playerintel bettor-etl bettor-regression bettor-orchestrator bettor-web)
+contexts=(market-intelligence market-intelligence cfb-predictor/src/etl_worker cfb-predictor/src/regression_service
           cfb-predictor/src/orchestrator cfb-predictor/frontend)
 registry="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}"
 stage_tag="ci-${RELEASE_ID}"
@@ -48,9 +48,34 @@ for i in "${!services[@]}"; do
   echo "$service: current revision ${old_revision[$i]}"
 done
 
+player_url="${service_url[1]}"
+player_spec="$(describe market-intel-playerintel)"
+jq -e '
+  .spec.template.spec.containers[0] |
+  ((.command // []) | index("uvicorn")) != null and
+  ((.args // []) | index("market_intelligence.services.playerintel.main:app")) != null
+' <<< "$player_spec" > /dev/null || {
+  echo "PlayerIntel must use its service-specific uvicorn entrypoint." >&2; exit 1;
+}
+orch_spec="$(describe bettor-orchestrator)"
+jq -e --arg url "$player_url" '
+  [.spec.template.spec.containers[0].env[]? | select(.name == "PLAYERINTEL_API_URL" and .value == $url)] | length == 1
+' <<< "$orch_spec" > /dev/null || {
+  echo "Orchestrator PLAYERINTEL_API_URL must match the PlayerIntel service URL." >&2; exit 1;
+}
+jq -e '
+  [.spec.template.spec.containers[0].env[]? | select(.name == "SUBSCRIBER_SERVICE_AUTH" and .value == "true")] | length == 1
+' <<< "$orch_spec" > /dev/null || {
+  echo "Orchestrator requires SUBSCRIBER_SERVICE_AUTH=true." >&2; exit 1;
+}
+
 gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 for i in "${!services[@]}"; do
   service="${services[$i]}"
+  if [[ "$service" == market-intel-playerintel ]]; then
+    image_digest[$i]="${image_digest[0]}"
+    continue
+  fi
   image="${registry}/${service}:${RELEASE_SHA}-${RELEASE_ID}"
   docker build --platform=linux/amd64 -t "$image" "$ROOT/${contexts[$i]}"
   docker push "$image"
@@ -73,9 +98,28 @@ for i in "${!services[@]}"; do
     curl -fsS --retry 3 --max-time 30 "${stage_url}/api/status" > /dev/null
   elif [[ "$service" == bettor-orchestrator ]]; then
     curl -fsS --retry 3 --max-time 30 "${stage_url}/health" > /dev/null
+    curl -fsS --retry 3 --max-time 60 "${stage_url}/playerintel/injuries?limit=1" |
+      jq -e '(.items | type == "array") and (.has_more | type == "boolean")' > /dev/null
+    status="$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' \
+      -H 'Content-Type: application/json' -d '{"game_id":"readiness","question":"status"}' \
+      "${stage_url}/subscriber/askmike")"
+    [[ "$status" == 401 ]] || { echo "Staged subscriber chat must reject unauthenticated requests (got $status)." >&2; exit 1; }
   else
     token="$(gcloud auth print-identity-token --audiences="${service_url[$i]}")"
     curl -fsS --retry 3 --max-time 30 -H "Authorization: Bearer $token" "${stage_url}/health" > /dev/null
+    if [[ "$service" == market-intel-playerintel ]]; then
+      for path in /ready /ready/askdilzafer; do
+        curl -fsS --retry 3 --max-time 60 -H "Authorization: Bearer ${token}" "${stage_url}${path}" |
+          jq -e '.status == "ready"' > /dev/null
+      done
+      curl -fsS --retry 3 --max-time 60 -H "Authorization: Bearer ${token}" \
+        "${stage_url}/api/v1/playerintel/injuries?limit=1" |
+        jq -e '(.items | type == "array") and (.has_more | type == "boolean")' > /dev/null
+      status="$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' \
+        -H "X-Serverless-Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
+        -d '{"game_id":"readiness","question":"status"}' "${stage_url}/api/v1/subscribers/askmike")"
+      [[ "$status" == 401 ]] || { echo "Staged PlayerIntel chat must reject unauthenticated requests (got $status)." >&2; exit 1; }
+    fi
     unset token
   fi
   echo "$service: staged and health-checked ${new_revision[$i]}"

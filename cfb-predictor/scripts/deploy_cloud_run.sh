@@ -24,6 +24,7 @@ ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-sonnet-5-5}"
 CORS_ORIGINS="${CORS_ORIGINS:-}"           # space-separated exact origins
 CORS_ORIGIN_REGEX="${CORS_ORIGIN_REGEX:-https://the-better-bettor(-[a-z0-9-]+)?\.vercel\.app}"
 SUBSCRIBER_API_URL="${SUBSCRIBER_API_URL:-}"
+PLAYERINTEL_API_URL="${PLAYERINTEL_API_URL:-}"
 SUBSCRIBER_SERVICE_AUTH="${SUBSCRIBER_SERVICE_AUTH:-}"
 TAG="${TAG:-$(git rev-parse --short HEAD)}"
 ONLY="${1:-all}"
@@ -37,8 +38,8 @@ if [[ "$BUILD_METHOD" != docker && "$BUILD_METHOD" != cloud ]]; then
   exit 1
 fi
 
-if [[ -n "$SUBSCRIBER_API_URL" && "$SUBSCRIBER_SERVICE_AUTH" != "true" ]]; then
-  echo "Set SUBSCRIBER_SERVICE_AUTH=true when configuring the private subscriber service." >&2
+if [[ ( -n "$SUBSCRIBER_API_URL" || -n "$PLAYERINTEL_API_URL" ) && "$SUBSCRIBER_SERVICE_AUTH" != "true" ]]; then
+  echo "Set SUBSCRIBER_SERVICE_AUTH=true when configuring a private subscriber or PlayerIntel service." >&2
   exit 1
 fi
 
@@ -111,7 +112,13 @@ if wanted bettor-orchestrator; then
   fi
   ORCH_ENV="^|^LOG_FORMAT=json|QDRANT_URL=|SERVICE_AUTH=true|ETL_URL=${ETL_URL}|REGRESSION_URL=${REGRESSION_URL}|GCS_BUCKET=${PLANS_BUCKET}|ANTHROPIC_MODEL=${ANTHROPIC_MODEL}|DATA_DIR=/app/data|CALIBRATION_PATH=${CALIBRATION_FILE}|CORS_ORIGINS=${CORS_ORIGINS}|CORS_ORIGIN_REGEX=${CORS_ORIGIN_REGEX}|LEGACY_PAPER_MODE=${LEGACY_PAPER_MODE}"
   if [[ -n "$SUBSCRIBER_API_URL" ]]; then
-    ORCH_ENV+="|SUBSCRIBER_API_URL=${SUBSCRIBER_API_URL}|SUBSCRIBER_SERVICE_AUTH=true"
+    ORCH_ENV+="|SUBSCRIBER_API_URL=${SUBSCRIBER_API_URL}"
+  fi
+  if [[ -n "$PLAYERINTEL_API_URL" ]]; then
+    ORCH_ENV+="|PLAYERINTEL_API_URL=${PLAYERINTEL_API_URL}"
+  fi
+  if [[ -n "$SUBSCRIBER_API_URL" || -n "$PLAYERINTEL_API_URL" ]]; then
+    ORCH_ENV+="|SUBSCRIBER_SERVICE_AUTH=true"
   fi
   gcloud run deploy bettor-orchestrator "${COMMON[@]}" --image="$(image bettor-orchestrator)" --port=8000 \
     --allow-unauthenticated --service-account="$(account bettor-orchestrator)" \

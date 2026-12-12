@@ -29,6 +29,7 @@ def run_deploy(subscriber_url="", subscriber_auth="", **overrides):
             "REGION": "us-east1",
             "TAG": "test",
             "SUBSCRIBER_API_URL": subscriber_url,
+            "PLAYERINTEL_API_URL": "",
             "SUBSCRIBER_SERVICE_AUTH": subscriber_auth,
             **overrides,
         }
@@ -58,6 +59,23 @@ def test_omitting_subscriber_config_preserves_existing_values():
 
 def test_private_subscriber_service_requires_service_auth_before_build():
     result, commands = run_deploy("https://market-intel.example")
+    assert result.returncode != 0
+    assert "SUBSCRIBER_SERVICE_AUTH=true" in result.stderr
+    assert not commands
+
+
+def test_playerintel_env_is_deployed_with_service_auth_once():
+    result, commands = run_deploy(
+        "https://market-intel.example", "true", PLAYERINTEL_API_URL="https://playerintel.example",
+    )
+    assert result.returncode == 0, result.stderr
+    deploy = next(line for line in commands.splitlines() if line.startswith("gcloud run deploy bettor-orchestrator "))
+    assert "|PLAYERINTEL_API_URL=https://playerintel.example" in deploy
+    assert deploy.count("|SUBSCRIBER_SERVICE_AUTH=true") == 1
+
+
+def test_private_playerintel_requires_service_auth_before_build():
+    result, commands = run_deploy(PLAYERINTEL_API_URL="https://playerintel.example")
     assert result.returncode != 0
     assert "SUBSCRIBER_SERVICE_AUTH=true" in result.stderr
     assert not commands
