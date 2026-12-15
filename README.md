@@ -9,7 +9,7 @@ The "Better Bettor" predicts college football scores using the most recently pub
 
 **Try it live:** [bettor-web-541963950064.us-central1.run.app](https://bettor-web-541963950064.us-central1.run.app). The app asks for an access code (shared with the teaching staff) the first time it loads the week's games, since that and the coach's analysis run the model and the LLM; the code is remembered until the browser tab is closed. A first visit after a quiet spell can take about 20 seconds while Cloud Run starts the services.
 
-**Video:** *(link to come)*  |  **Blog post:** *(link to come)*
+**Video:** [The Better Bettor, Milestone 5](https://www.youtube.com/watch?v=XNSXRJD4Q3o)  |  **Blog post:** [The Better Bettor on the AC215 projects site](https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/the-better-bettor/)
 
 Previous milestone documentation: [Milestone 4](cfb-predictor/docs/milestone4/README.md) (app design, frontend, CI and testing), [Milestone 3](cfb-predictor/docs/milestone3/README.md) (training, pipeline, Cloud Run, monitoring) and [Milestone 2](cfb-predictor/docs/milestone2/README.md) (the app's services and data).
 
